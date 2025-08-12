@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generador de Canciones</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=Inter:wght@400;700&family=Courier+Prime:wght@400;700&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f0f4f8;
+            color: #1f2937;
+        }
+
+        h1, h2 {
+            font-family: 'Playfair Display', serif;
+        }
+
+        .spinner {
+            border: 4px solid rgba(107, 114, 128, 0.2);
+            border-left-color: #6366f1;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+        
+        .alert-box {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: #ef4444;
+            color: white;
+            padding: 1rem 2rem;
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            z-index: 1000;
+            transition: opacity 0.3s ease-in-out;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .alert-box.show {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        
+        pre {
+            font-family: 'Courier Prime', monospace;
+            background-color: #e2e8f0;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            white-space: pre-wrap; /* Para que el texto se envuelva en la preformateada */
+        }
+
+    </style>
+</head>
+<body class="p-4 flex flex-col items-center justify-center min-h-screen">
+    <div class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-2xl mx-auto flex flex-col gap-6">
+        <h1 class="text-4xl font-bold text-gray-900 text-center">Generador de Canciones</h1>
+        <p class="text-gray-600 text-center">Describe tu idea para la canción y la IA generará la letra y los acordes de guitarra.</p>
+        
+        <div>
+            <label for="promptInput" class="block text-sm font-medium text-gray-700">Tu Idea para la Canción:</label>
+            <textarea id="promptInput" rows="3" placeholder="Ej: una historia de amor en la playa, un viaje por carretera con amigos, la nostalgia de la infancia" class="mt-1 w-full p-3 border border-gray-300 bg-gray-50 text-gray-900 rounded-lg focus:ring-indigo-500 focus:border-indigo-500"></textarea>
+        </div>
+        
+        <button id="generateBtn" class="w-full bg-indigo-600 text-white font-bold py-3 px-6 rounded-xl shadow-lg hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2">
+            Generar Canción
+        </button>
+        <div id="loadingIndicator" class="hidden flex-col items-center justify-center py-2">
+            <div class="spinner"></div>
+            <p class="mt-2 text-gray-500" id="loadingText">Creando tu canción...</p>
+        </div>
+
+        <div id="songContainer" class="hidden mt-6 p-6 border-t-2 border-gray-200">
+            <h2 id="song-title" class="text-2xl font-bold text-gray-900 text-center mb-4"></h2>
+            <div id="songText" class="space-y-6 text-lg">
+            </div>
+        </div>
+    </div>
+    <div id="alertBox" class="alert-box"></div>
+
+    <script>
+        const promptInput = document.getElementById('promptInput');
+        const generateBtn = document.getElementById('generateBtn');
+        const loadingIndicator = document.getElementById('loadingIndicator');
+        const songContainer = document.getElementById('songContainer');
+        const songTitle = document.getElementById('song-title');
+        const songText = document.getElementById('songText');
+        const alertBox = document.getElementById('alertBox');
+        let retryDelay = 1000;
+
+        // Custom alert function to avoid window.alert
+        function showAlert(message) {
+            alertBox.textContent = message;
+            alertBox.classList.add('show');
+            setTimeout(() => {
+                alertBox.classList.remove('show');
+            }, 3000);
+        }
+
+        async function generateSong(prompt, retryCount = 0) {
+            const chatHistory = [{ 
+                role: "user", 
+                parts: [{ 
+                    text: `Crea una canción de dos versos, un estribillo, un puente y un estribillo final sobre esta idea: "${prompt}". Incluye acordes de guitarra para cada sección. La estructura es: Título, Verso 1, Estribillo, Verso 2, Estribillo, Puente, Estribillo final. Usa acordes comunes de guitarra como C, G, Am, F, D, Em. Responde con un objeto JSON. Ejemplo de JSON: {"titulo": "Nostalgia en la Playa", "verso1": {"letra": "Las olas rompen en la orilla...", "acordes": "C G Am F"}, "estribillo": {"letra": "Volver a ese verano azul...", "acordes": "C F G C"}, "verso2": {"letra": "El sol se esconde lento...", "acordes": "C G Am F"}, "puente": {"letra": "Recuerdos de un tiempo mejor...", "acordes": "Dm Am"}, "estribillo_final": {"letra": "Volver a ese verano azul...", "acordes": "C F G C"}}`
+                }] 
+            }];
+            const payload = {
+                contents: chatHistory,
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            "titulo": { "type": "STRING" },
+                            "verso1": { 
+                                "type": "OBJECT",
+                                "properties": {
+                                    "letra": { "type": "STRING" },
+                                    "acordes": { "type": "STRING" }
+                                }
+                            },
+                            "estribillo": {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "letra": { "type": "STRING" },
+                                    "acordes": { "type": "STRING" }
+                                }
+                            },
+                            "verso2": {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "letra": { "type": "STRING" },
+                                    "acordes": { "type": "STRING" }
+                                }
+                            },
+                            "puente": {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "letra": { "type": "STRING" },
+                                    "acordes": { "type": "STRING" }
+                                }
+                            },
+                            "estribillo_final": {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "letra": { "type": "STRING" },
+                                    "acordes": { "type": "STRING" }
+                                }
+                            }
+                        },
+                        "propertyOrdering": ["titulo", "verso1", "estribillo", "verso2", "puente", "estribillo_final"]
+                    }
+                }
+            };
+            
+            const apiKey = "";
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+            try {
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                if (!response.ok) {
+                    if (response.status === 429 && retryCount < 5) {
+                        await new Promise(resolve => setTimeout(resolve, retryDelay));
+                        retryDelay *= 2;
+                        return generateSong(prompt, retryCount + 1);
+                    }
+                    throw new Error(`API error: ${response.statusText}`);
+                }
+
+                const result = await response.json();
+                
+                if (result.candidates && result.candidates.length > 0 &&
+                    result.candidates[0].content && result.candidates[0].content.parts &&
+                    result.candidates[0].content.parts.length > 0) {
+                    const json = result.candidates[0].content.parts[0].text;
+                    return JSON.parse(json);
+                } else {
+                    throw new Error("Invalid API response format");
+                }
+            } catch (error) {
+                console.error('Error generating song:', error);
+                showAlert("Error al generar la canción. Por favor, inténtalo de nuevo.");
+                return null;
+            }
+        }
+        
+        generateBtn.addEventListener('click', async () => {
+            const prompt = promptInput.value.trim();
+            if (prompt === '') {
+                showAlert('Por favor, introduce una idea para la canción.');
+                return;
+            }
+
+            generateBtn.disabled = true;
+            loadingIndicator.classList.remove('hidden');
+            songContainer.classList.add('hidden');
+            
+            try {
+                const songData = await generateSong(prompt);
+                
+                if (songData) {
+                    songTitle.textContent = songData.titulo;
+                    songText.innerHTML = `
+                        <div>
+                            <h3 class="text-xl font-bold text-gray-700 mb-2">Verso 1</h3>
+                            <pre class="mb-2">${songData.verso1.acordes}</pre>
+                            <p>${songData.verso1.letra}</p>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-bold text-gray-700 mb-2">Estribillo</h3>
+                            <pre class="mb-2">${songData.estribillo.acordes}</pre>
+                            <p>${songData.estribillo.letra}</p>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-bold text-gray-700 mb-2">Verso 2</h3>
+                            <pre class="mb-2">${songData.verso2.acordes}</pre>
+                            <p>${songData.verso2.letra}</p>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-bold text-gray-700 mb-2">Estribillo</h3>
+                            <pre class="mb-2">${songData.estribillo.acordes}</pre>
+                            <p>${songData.estribillo.letra}</p>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-bold text-gray-700 mb-2">Puente</h3>
+                            <pre class="mb-2">${songData.puente.acordes}</pre>
+                            <p>${songData.puente.letra}</p>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-bold text-gray-700 mb-2">Estribillo final</h3>
+                            <pre class="mb-2">${songData.estribillo_final.acordes}</pre>
+                            <p>${songData.estribillo_final.letra}</p>
+                        </div>
+                    `;
+                    songContainer.classList.remove('hidden');
+                }
+            } finally {
+                generateBtn.disabled = false;
+                loadingIndicator.classList.add('hidden');
+            }
+        });
+    </script>
+</body>
+</html>
